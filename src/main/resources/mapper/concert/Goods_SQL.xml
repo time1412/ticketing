@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+    ============================================================
+    Project    : 관제 티켓 (Ticketing System)
+    FileName   : Goods_SQL.xml
+    Namespace  : concert
+    Developer  : 주재현 (feature/jjh)
+    Created    : 2026.05.22
+    Modified   : 2026.05.27
+
+    ⚠️ SECURITY LAB - VULNERABLE VERSION
+
+    [정상 기능]
+      - title / artist / venue 3컬럼 검색
+      - 대소문자 무관 (컨트롤러에서 keyword 를 소문자화 + LOWER(컬럼))
+
+    [취약점 - SQL Injection]
+      - WHERE 절: LOWER(c.title) LIKE '%${keyword}%'
+      - keyword 자체는 함수로 감싸이지 않음 → SQLi 페이로드 그대로 동작
+      - 가능 기법: Tautology / Error-based / Blind Boolean
+    ============================================================
+-->
+<mapper namespace="concert">
+
+    <resultMap id="concertListMap" type="java.util.HashMap">
+        <id     property="concertId"        column="CONCERT_ID"        jdbcType="NUMERIC"/>
+        <result property="title"            column="TITLE"             jdbcType="VARCHAR"/>
+        <result property="artist"           column="ARTIST"            jdbcType="VARCHAR"/>
+        <result property="venue"            column="VENUE"             jdbcType="VARCHAR"/>
+        <result property="thumbnail"        column="THUMBNAIL"         jdbcType="VARCHAR"/>
+        <result property="status"           column="STATUS"            jdbcType="VARCHAR"/>
+        <result property="bookingStartAt"   column="BOOKING_START_AT"  jdbcType="VARCHAR"/>
+        <result property="bookingEndAt"     column="BOOKING_END_AT"    jdbcType="VARCHAR"/>
+        <result property="performStartAt"   column="PERFORM_START_AT"  jdbcType="VARCHAR"/>
+        <result property="performEndAt"     column="PERFORM_END_AT"    jdbcType="VARCHAR"/>
+        <result property="scheduleCount"    column="SCHEDULE_COUNT"    jdbcType="NUMERIC"/>
+    </resultMap>
+
+    <resultMap id="concertDetailMap" type="java.util.HashMap">
+        <id     property="concertId"   column="CONCERT_ID"  jdbcType="NUMERIC"/>
+        <result property="title"       column="TITLE"       jdbcType="VARCHAR"/>
+        <result property="artist"      column="ARTIST"      jdbcType="VARCHAR"/>
+        <result property="venue"       column="VENUE"       jdbcType="VARCHAR"/>
+        <result property="description" column="DESCRIPTION" jdbcType="CLOB" javaType="java.lang.String"/>
+        <result property="thumbnail"   column="THUMBNAIL"   jdbcType="VARCHAR"/>
+        <result property="status"      column="STATUS"      jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <resultMap id="scheduleMap" type="java.util.HashMap">
+        <id     property="scheduleId"        column="SCHEDULE_ID"        jdbcType="NUMERIC"/>
+        <result property="concertId"         column="CONCERT_ID"         jdbcType="NUMERIC"/>
+        <result property="performanceDate"   column="PERFORMANCE_DATE"   jdbcType="VARCHAR"/>
+        <result property="bookingOpenAt"     column="BOOKING_OPEN_AT"    jdbcType="VARCHAR"/>
+        <result property="totalSeats"        column="TOTAL_SEATS"        jdbcType="NUMERIC"/>
+        <result property="availableSeats"    column="AVAILABLE_SEATS"    jdbcType="NUMERIC"/>
+        <result property="weekday"           column="WEEKDAY"            jdbcType="VARCHAR"/>
+        <result property="performanceTime"   column="PERFORMANCE_TIME"   jdbcType="VARCHAR"/>
+        <result property="bookingOpenable"   column="BOOKING_OPENABLE"   jdbcType="NUMERIC"/>
+        <result property="performanceEnded"  column="PERFORMANCE_ENDED"  jdbcType="NUMERIC"/>
+    </resultMap>
+
+
+    <!-- 공연 목록 (안전) - keyword 없을 때 -->
+    <select id="selectConcertList" parameterType="map" resultMap="concertListMap">
+        SELECT
+              c.concert_id, c.title, c.artist, c.venue, c.thumbnail, c.status
+            , TO_CHAR(MIN(s.booking_open_at),  'YYYY-MM-DD HH24:MI') AS booking_start_at
+            , TO_CHAR(MAX(s.booking_open_at),  'YYYY-MM-DD HH24:MI') AS booking_end_at
+            , TO_CHAR(MIN(s.performance_date), 'YYYY-MM-DD HH24:MI') AS perform_start_at
+            , TO_CHAR(MAX(s.performance_date), 'YYYY-MM-DD HH24:MI') AS perform_end_at
+            , COUNT(s.schedule_id) AS schedule_count
+        FROM concerts c
+        LEFT JOIN concert_schedules s ON c.concert_id = s.concert_id
+        <where>
+            <if test="status != null and status != ''">
+                AND c.status = #{status}
+            </if>
+        </where>
+        GROUP BY c.concert_id, c.title, c.artist, c.venue, c.thumbnail, c.status
+        ORDER BY
+            CASE c.status
+                WHEN 'ONGOING'  THEN 1
+                WHEN 'UPCOMING' THEN 2
+                WHEN 'CLOSED'   THEN 3
+                ELSE 9
+            END ASC,
+            MIN(s.booking_open_at) ASC NULLS LAST,
+            c.concert_id DESC
+    </select>
+
+
+    <!-- ============================================================ -->
+    <!-- ⚠️ 검색 (취약 - SQLi 가능)                                    -->
+    <!--                                                              -->
+    <!-- 컨트롤러에서 keyword.toLowerCase() 로 미리 소문자화           -->
+    <!-- 매퍼에서는 LOWER(컬럼) LIKE '%${keyword}%' 만 사용            -->
+    <!-- → keyword 가 함수 안에 들어가지 않으므로 SQLi 페이로드 그대로 -->
+    <!-- ============================================================ -->
+    <select id="searchConcertsByKeyword" parameterType="map" resultMap="concertListMap">
+        SELECT
+              c.concert_id, c.title, c.artist, c.venue, c.thumbnail, c.status
+            , TO_CHAR(MIN(s.booking_open_at),  'YYYY-MM-DD HH24:MI') AS booking_start_at
+            , TO_CHAR(MAX(s.booking_open_at),  'YYYY-MM-DD HH24:MI') AS booking_end_at
+            , TO_CHAR(MIN(s.performance_date), 'YYYY-MM-DD HH24:MI') AS perform_start_at
+            , TO_CHAR(MAX(s.performance_date), 'YYYY-MM-DD HH24:MI') AS perform_end_at
+            , COUNT(s.schedule_id) AS schedule_count
+        FROM concerts c
+        LEFT JOIN concert_schedules s ON c.concert_id = s.concert_id
+        WHERE (LOWER(c.title)  LIKE '%${keyword}%'
+            OR LOWER(c.artist) LIKE '%${keyword}%'
+            OR LOWER(c.venue)  LIKE '%${keyword}%')
+        <if test="status != null and status != ''">
+            AND c.status = '${status}'
+        </if>
+        GROUP BY c.concert_id, c.title, c.artist, c.venue, c.thumbnail, c.status
+        ORDER BY
+            CASE c.status
+                WHEN 'ONGOING'  THEN 1
+                WHEN 'UPCOMING' THEN 2
+                WHEN 'CLOSED'   THEN 3
+                ELSE 9
+            END ASC,
+            c.concert_id DESC
+    </select>
+
+
+    <!-- 공연 상세 (안전) -->
+    <select id="selectConcertDetail" parameterType="long" resultMap="concertDetailMap">
+        SELECT concert_id, title, artist, venue, description, thumbnail, status
+        FROM concerts
+        WHERE concert_id = #{concertId}
+    </select>
+
+
+    <!-- 공연 스케줄 (안전) -->
+    <select id="selectScheduleListByConcertId" parameterType="long" resultMap="scheduleMap">
+        SELECT
+              schedule_id
+            , concert_id
+            , TO_CHAR(performance_date, 'YYYY-MM-DD HH24:MI') AS performance_date
+            , TO_CHAR(NVL(booking_open_at, TIMESTAMP '1900-01-01 00:00:00'),
+                      'YYYY-MM-DD HH24:MI') AS booking_open_at
+            , total_seats
+            , available_seats
+            , TO_CHAR(performance_date, 'DY', 'NLS_DATE_LANGUAGE=KOREAN') AS weekday
+            , TO_CHAR(performance_date, 'HH24:MI') AS performance_time
+            , CASE
+                WHEN booking_open_at IS NULL THEN 1
+                WHEN booking_open_at &lt;= SYSTIMESTAMP THEN 1
+                ELSE 0
+              END AS booking_openable
+            , CASE
+                WHEN performance_date &lt; SYSTIMESTAMP THEN 1
+                ELSE 0
+              END AS performance_ended
+        FROM concert_schedules
+        WHERE concert_id = #{concertId}
+          AND performance_date IS NOT NULL
+        ORDER BY performance_date ASC
+    </select>
+
+</mapper>

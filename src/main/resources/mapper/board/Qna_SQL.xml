@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="qna">
+	<select id="selectQnaList" parameterType="hashmap" resultType="hashmap">
+		<include refid="common1.pagingPre1"/>
+			SELECT
+				ROW_NUMBER() OVER (ORDER BY QNA_ID DESC) RNUM,
+				QNA_ID AS QNA_NO,
+				TITLE AS QNA_TITLE,
+				QNA_NAME,
+				TO_CHAR(CREATED_AT, 'YYYY.MM.DD') AS QNA_DATE,
+				IS_SECRET
+			FROM
+				QNA_POSTS
+			WHERE (IS_SECRET = 0 OR #{IS_ADMIN, jdbcType=VARCHAR} = '1' OR (IS_SECRET = 1 AND MEMBER_ID = #{MEMBER_NO, jdbcType=NUMERIC}))
+		<include refid="common1.pagingPost1"/>
+	</select>
+	
+	<insert id="insertQna" parameterType="hashmap">
+    	<selectKey keyProperty="QNA_ID" resultType="long" order="BEFORE">
+        	SELECT QNA_NO_SEQ.NEXTVAL FROM DUAL
+    	</selectKey>
+    	INSERT INTO QNA_POSTS
+    	(
+        	QNA_ID,
+        	MEMBER_ID,
+        	QNA_NAME,
+        	TITLE,
+        	CONTENT,
+        	IS_SECRET,
+        	CREATED_AT
+    	)
+    	VALUES
+    	(
+        	#{QNA_ID, jdbcType=NUMERIC},
+        	#{MEMBER_ID, jdbcType=NUMERIC},
+        	#{QNA_NAME, jdbcType=VARCHAR},
+        	#{TITLE, jdbcType=VARCHAR},
+        	#{CONTENT, jdbcType=VARCHAR},
+        	#{IS_SECRET, jdbcType=NUMERIC},
+        	SYSDATE
+    	)
+	</insert>
+	
+	<insert id="insertFile" parameterType="hashmap">
+		INSERT INTO ATTACHMENTS
+		(
+			POST_ID,
+			ORIGINAL_NAME,
+			SAVED_NAME,
+			EXTENSION,
+			FILE_SIZE,
+			UPLOADED_AT
+		)
+		VALUES
+		(
+			#{POST_ID, jdbcType=NUMERIC},
+			#{UPLOAD_ORIGIN_NAME, jdbcType=VARCHAR}, 
+			#{UPLOAD_SAVE_NAME, jdbcType=VARCHAR},   
+			NVL(
+				#{EXTENSION, jdbcType=VARCHAR}, 
+				NVL(SUBSTR(#{UPLOAD_ORIGIN_NAME}, INSTR(#{UPLOAD_ORIGIN_NAME}, '.', -1) + 1), 'UNKNOWN')
+			),
+			NVL(#{FILE_SIZE, jdbcType=NUMERIC}, 0),
+			SYSDATE
+		)
+	</insert>
+	
+	<select id="selectLastInsertId" resultType="string">
+		SELECT MAX(QNA_ID) FROM QNA_POSTS
+	</select>
+	
+	<!-- 🌟 다운로드용 단일 파일 정보 조회 -->
+	<select id="selectFileInfo" parameterType="hashmap" resultType="hashmap">
+		SELECT
+			ATTACHMENT_ID AS FILE_ID,
+			POST_ID,
+			ORIGINAL_NAME,
+			SAVED_NAME,
+			EXTENSION,
+			FILE_SIZE
+		FROM
+			ATTACHMENTS
+		WHERE
+			ATTACHMENT_ID = #{FILE_ID, jdbcType=NUMERIC}
+	</select>
+	
+	<!-- 🌟 게시글 상세조회 시 첨부파일 목록 -->
+	<select id="selectFileList" parameterType="hashmap" resultType="hashmap">
+		SELECT
+			ATTACHMENT_ID AS FILE_ID,
+			POST_ID,
+			ORIGINAL_NAME AS ORIGINAL_FILE_NAME,
+			ORIGINAL_NAME AS UPLOAD_ORIGIN_NAME,
+			SAVED_NAME    AS UPLOAD_SAVE_NAME,
+			FILE_SIZE     AS FILE_SIZE
+		FROM
+			ATTACHMENTS
+		WHERE
+			POST_ID = #{QNA_ID, jdbcType=NUMERIC}
+	</select>
+	
+	<select id="selectQnaDetail" parameterType="hashmap" resultType="hashmap">
+		SELECT
+			ROW_NUMBER() OVER (ORDER BY QNA_ID DESC) AS RNUM,
+			QNA_ID        AS QNA_NO,
+			MEMBER_ID     AS MEMBER_ID,
+			QNA_NAME      AS QNA_NAME,
+			TITLE         AS QNA_TITLE,
+			CONTENT       AS QNA_CONTENT,
+			TO_CHAR(CREATED_AT, 'YYYY.MM.DD HH24:MI:SS') AS QNA_DATE,
+			QNA_AN        AS QNA_AN,
+			''            AS QNA_CATEGORY,
+			IS_SECRET     AS IS_SECRET,
+			'0'           AS QNA_DELETE
+		FROM 
+			QNA_POSTS
+		WHERE 
+			QNA_ID = #{QNA_ID, jdbcType=NUMERIC}
+	</select>
+	
+	<update id="updateQna" parameterType="hashmap">
+		UPDATE QNA_POSTS
+		   SET QNA_AN = #{ANSWER, jdbcType=VARCHAR}
+		 WHERE QNA_ID = #{QNA_ID, jdbcType=NUMERIC}
+	</update>
+
+	<select id="searchQnaList" parameterType="hashmap" resultType="hashmap">SELECT QNA_ID AS QNA_NO, TITLE AS QNA_TITLE, QNA_NAME, TO_CHAR(CREATED_AT, 'YYYY.MM.DD') AS QNA_DATE FROM QNA_POSTS WHERE TITLE LIKE '%${keyword}%'</select>
+</mapper>
